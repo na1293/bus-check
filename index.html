@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tối ưu giờ về</title>
+
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="bus-data.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    body {
+      font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      -webkit-font-smoothing: antialiased;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    details > summary { list-style: none; cursor: pointer; }
+    details > summary::-webkit-details-marker { display: none; }
+    details[open] .chevron { transform: rotate(180deg); }
+    .chevron { transition: transform 150ms ease; }
+    .leaflet-container { font-family: 'Be Vietnam Pro', sans-serif; z-index: 1; }
+    .route-btn[aria-pressed="true"] {
+      background-color: #0f172a;
+      color: #ffffff;
+      border-color: #0f172a;
+    }
+    .mode-btn[aria-pressed="true"] {
+      background-color: #0f172a;
+      color: #ffffff;
+      border-color: #0f172a;
+    }
+    body { background-color:#eef3f1; }
+    .route-btn[aria-pressed="true"], .mode-btn[aria-pressed="true"] { background:#00664f; border-color:#00664f; color:#fff; }
+    button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visible { outline:3px solid #f2a900; outline-offset:2px; }
+    .mode-btn { min-height:40px; }
+    main .uppercase { text-transform:none; letter-spacing:0; }
+    main [class*="text-[10px]"], main [class*="text-[11px]"] { font-size:12px; }
+    #tripWindow { display:flex; overflow-x:auto; scroll-snap-type:x proximity; gap:8px; padding:4px; }
+    #tripWindow > div { flex:1 0 108px; scroll-snap-align:center; }
+    @media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
+    .mode-group { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; width:100%; max-width:480px; }
+    .mode-group > span { grid-column:1 / -1; }
+    .mode-group .mode-btn { min-height:48px; padding:6px 4px; line-height:1.35; text-align:center; }
+  </style>
+</head>
+<body class="min-h-screen">
+  <main class="max-w-5xl mx-auto px-3 sm:px-6 py-4 sm:py-8 space-y-4">
+
+    <header class="flex flex-wrap items-center justify-between gap-3 px-1">
+      <h1 class="text-xl font-bold text-slate-900">Xe buýt từ Smart City về Ba Đình</h1>
+      <button id="updateBtn" type="button" class="flex items-center gap-2 min-h-[48px] px-5 rounded-xl bg-[#f2a900] text-slate-900 text-base font-bold shadow-sm disabled:opacity-60">
+        <span aria-hidden="true" class="text-xl">↻</span><span id="updateLabel">Cập nhật</span>
+      </button>
+      <p id="updateStatus" role="status" class="w-full text-sm font-medium text-slate-700 empty:hidden"></p>
+    </header>
+
+    <!-- TOP BAR: LARGEST, MINIMALIST CONTROLS ONLY -->
+    <section class="bg-white border border-slate-200 rounded-2xl p-5 sm:p-7 shadow-sm">
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-5 items-end">
+        <div class="md:col-span-7 space-y-2.5">
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Tuyến xe
+          </label>
+          <div class="grid grid-cols-4 gap-2" role="group" aria-label="Chọn tuyến Xe">
+            <button type="button" data-route="E05" aria-pressed="false"
+              class="route-btn h-14 rounded-xl border border-slate-300 bg-white text-slate-900 text-lg sm:text-xl font-bold tracking-tight transition hover:border-slate-500">
+              E05
+            </button>
+            <button type="button" data-route="E07" aria-pressed="true"
+              class="route-btn h-14 rounded-xl border border-slate-300 bg-white text-slate-900 text-lg sm:text-xl font-bold tracking-tight transition hover:border-slate-500">
+              E07
+            </button>
+            <button type="button" data-route="E07TC" aria-pressed="false"
+              class="route-btn h-14 rounded-xl border border-slate-300 bg-white text-slate-900 text-base sm:text-lg font-bold tracking-tight transition hover:border-slate-500">
+              E07TC
+            </button>
+            <button type="button" data-route="E09" aria-pressed="false"
+              class="route-btn h-14 rounded-xl border border-slate-300 bg-white text-slate-900 text-lg sm:text-xl font-bold tracking-tight transition hover:border-slate-500">
+              E09
+            </button>
+          </div>
+        </div>
+
+        <div class="md:col-span-5 space-y-2.5">
+          <label for="dismissTime" class="block text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Giờ tan học
+          </label>
+          <input id="dismissTime" type="time" value="17:10"
+            class="w-full h-14 px-4 rounded-xl border border-slate-300 bg-slate-50 text-2xl font-bold tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-slate-900" />
+        </div>
+      </div>
+
+      <!-- Subtle pace selector -->
+      <div class="mt-4 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
+        <div class="mode-group">
+          <span class="font-medium text-slate-500">Di chuyển 600 m ra bến:</span>
+          <button type="button" data-mode="run" aria-pressed="true"
+            class="mode-btn px-2.5 py-1 rounded-lg border border-slate-300 bg-white font-medium transition">
+            Chạy bộ (4 phút)
+          </button>
+          <button type="button" data-mode="walk" aria-pressed="false"
+            class="mode-btn px-2.5 py-1 rounded-lg border border-slate-300 bg-white font-medium transition">
+            Đi bộ Maps (8 phút)
+          </button>
+          <button type="button" data-mode="moto" aria-pressed="false"
+            class="mode-btn px-2.5 py-1 rounded-lg border border-slate-300 bg-white font-medium transition">
+            Xe máy (2 phút)
+          </button>
+        </div>
+        <div id="arrivalSummary" class="tabular-nums font-medium text-slate-700">
+          Đến bến dự kiến: 17:14 (sai lệch ±2 phút: 17:12 – 17:16)
+        </div>
+      </div>
+    </section>
+
+    <!-- KẾT QUẢ CHÍNH -->
+    <section class="rounded-2xl bg-[#063d31] text-white p-5 sm:p-7 grid gap-5 md:grid-cols-12 md:items-center" aria-label="Chuyến đề xuất" aria-live="polite">
+      <div class="md:col-span-5">
+        <div class="flex items-center gap-3">
+          <span class="text-sm text-emerald-100">Chuyến nên bắt</span>
+          <span id="kpiStatus"></span>
+        </div>
+        <div id="kpiNextTime" class="text-7xl sm:text-8xl font-bold tabular-nums leading-tight text-[#ffd24a]"></div>
+        <div id="kpiNextSub" class="text-sm text-emerald-100"></div>
+      </div>
+      <dl class="md:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-4 border-t md:border-t-0 md:border-l border-white/20 pt-4 md:pt-0 md:pl-6">
+        <div class="min-w-0">
+          <dt class="text-sm text-emerald-100">Chờ ở bến</dt>
+          <dd id="kpiWait" class="mt-1 text-2xl font-bold tabular-nums"></dd>
+          <dd id="kpiWaitSub" class="mt-1 text-xs text-emerald-100/90"></dd>
+        </div>
+        <div class="min-w-0">
+          <dt class="text-sm text-emerald-100">Chuyến sau</dt>
+          <dd id="kpiAfter" class="mt-1 text-2xl font-bold tabular-nums"></dd>
+          <dd id="kpiAfterAlt" class="mt-1 text-xs text-emerald-100/90"></dd>
+        </div>
+        <div class="min-w-0">
+          <dt class="text-sm text-emerald-100">Đi hết tuyến</dt>
+          <dd id="kpiDuration" class="mt-1 text-2xl font-bold tabular-nums"></dd>
+          <dd id="kpiDurationSub" class="mt-1 text-xs text-emerald-100/90"></dd>
+        </div>
+      </dl>
+    </section>
+
+    <!-- 3 BEFORE & 3 AFTER WINDOW -->
+    <section class="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
+      <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-500">
+          Các chuyến quanh giờ tan học (<span id="windowRouteLabel">E07</span>)
+        </h2>
+        <span id="windowAnchorNote" class="text-xs text-slate-500">Mốc so sánh: 17:10</span>
+      </div>
+
+      <div id="tripWindow" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5"></div>
+
+      <p id="e07tcNotice" class="hidden text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 leading-relaxed">
+        Lưu ý dữ liệu thực tế: Trên hệ thống maps.vinbus.vn/hn, tuyến E07TC (Long Biên – Hòa Lạc) không rẽ vào điểm đỗ bên trong KĐT Smart City mà chạy dọc Đại lộ Thăng Long (qua Ngã 3 Quang Tiến, Ngã 3 Sa Đôi). Giờ hiển thị trên là giờ xuất bến đầu tuyến tại Điểm Đỗ Xe Buýt Hòa Lạc; thời điểm đi qua khu vực Smart City muộn hơn (hệ thống không công bố giờ cố định tại trạm trung gian).
+      </p>
+    </section>
+
+    <!-- MAP + BACKUP PLANS -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div class="lg:col-span-7 bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm flex flex-col">
+        <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-semibold text-slate-900">Bản đồ tiếp cận bến xe buýt</h2>
+            <p class="text-xs text-slate-500">THPT Đại Mỗ đến Điểm Đỗ Xe Buýt Smart City (600 m, Ngõ 8 Quang Tiến)</p>
+          </div>
+          <a href="https://www.google.com/maps/dir/Tr%C6%B0%E1%BB%9Dng+THPT+%C4%90%E1%BA%A1i+M%E1%BB%97,+T%E1%BB%95+d%C3%A2n+ph%E1%BB%91+An+Th%C3%A1i,+T%C3%A2y+M%E1%BB%97,+H%C3%A0+N%E1%BB%99i,+Vi%E1%BB%87t+Nam/%C4%90i%E1%BB%83m+%C4%90%E1%BB%97+Xe+Bu%C3%BDt+Smart+City+-+T%C3%A2y+M%E1%BB%97/"
+             target="_blank" rel="noopener noreferrer"
+             class="text-xs font-medium text-slate-700 underline underline-offset-2 hover:text-slate-900 shrink-0">
+            Mở Google Maps
+          </a>
+        </div>
+        <div id="map" class="w-full h-[320px]"></div>
+        <div class="px-5 py-3 bg-slate-50 border-t border-slate-100 flex flex-wrap gap-x-5 gap-y-1 text-[11px] text-slate-600">
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-slate-900 inline-block"></span>THPT Đại Mỗ</span>
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-teal-700 inline-block"></span>Điểm Đỗ Xe Buýt Smart City (600 m / 8p đi bộ)</span>
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-slate-400 inline-block"></span>Vinbus Depot Smart City (1,2 km / 17p, không nhầm bãi)</span>
+        </div>
+      </div>
+
+      <div class="order-first lg:order-none lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
+        <div class="flex items-baseline justify-between">
+          <h2 class="text-sm font-semibold text-slate-900">Phương án dự phòng</h2>
+          <span class="text-[11px] text-slate-500">Sớm nhất ở trên</span>
+        </div>
+        <div id="backupPlans" class="space-y-2.5"></div>
+      </div>
+    </section>
+
+    <!-- TIMELINE CHART & CATCH FEASIBILITY -->
+    <section class="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
+      <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-500">
+          Biểu đồ giờ xuất bến quanh giờ tan học (±45 phút, E07TC tính tại Hòa Lạc)
+        </h2>
+        <span class="text-xs text-slate-500">Nguồn: maps.vinbus.vn/hn (tra cứu 27/12/2026)</span>
+      </div>
+      <div class="relative h-64 w-full">
+        <canvas id="scheduleChart"></canvas>
+      </div>
+      <div id="feasibilityBox" class="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-slate-100 text-xs"></div>
+    </section>
+
+    <!-- COLLAPSIBLE ROUTE DETAILS (DEFAULT CLOSED) -->
+    <section class="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+      <details id="routeDetails">
+        <summary class="px-5 sm:px-6 py-4 flex items-center justify-between gap-4 hover:bg-slate-50 transition">
+          <div>
+            <span class="text-sm font-semibold text-slate-900">Lộ trình chi tiết — <span id="detailTitle">E07: Long Biên – Cửa Nam – KĐT Smart City</span></span>
+            <p class="text-xs text-slate-500 mt-0.5">Thu gọn mặc định. Nhấn để xem các điểm dừng qua khu vực Ba Đình và nguồn dữ liệu.</p>
+          </div>
+          <svg class="chevron w-5 h-5 text-slate-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </summary>
+        <div id="detailContent" class="px-5 sm:px-6 pb-5 pt-2 border-t border-slate-100 space-y-4 text-sm"></div>
+      </details>
+    </section>
+
+    <!-- SOURCE & EXCLUDED ROUTES FOOTNOTE -->
+    <footer class="text-xs text-slate-500 leading-relaxed px-1 space-y-1">
+      <p>
+        Các tuyến xe khác xuất phát từ KĐT Smart City Tây Mỗ đã kiểm tra và loại trừ (không đi qua quận Ba Đình):
+        <strong>E04</strong> (Smart City – Vincom Long Biên qua Vạn Phúc, Nguyễn Trãi, Times City),
+        <strong>E06</strong> (Giáp Bát – Smart City qua Quang Trung, Lê Trọng Tấn),
+        <strong>SMC1</strong> (chỉ chạy nội khu Smart City).
+      </p>
+      <p>
+        Dữ liệu lộ trình và biểu đồ giờ lấy từ <a href="https://maps.vinbus.vn/hn" target="_blank" rel="noopener noreferrer" class="underline hover:text-slate-800">maps.vinbus.vn/hn</a> (ngày 27/12/2026). Khoảng cách đi bộ 600 m (8 phút) và xe máy 650 m (2 phút) lấy từ Google Maps Directions lúc 17:10. Giờ xe chạy bộ là ước tính từ vận tốc chạy nhẹ 8–9 km/h (khoảng 4 phút cho 600 m, cộng sai lệch ±2 phút).
+      </p>
+    </footer>
+  </main>
+
+  <script>
+    const DATA = window.VINBUS_DATA;
+    if (!DATA) {
+      document.querySelector('main').insertAdjacentHTML('afterbegin', '<p class="p-4 rounded-xl bg-rose-50 text-rose-700">Không đọc được bus-data.js. Hãy để file này cùng thư mục với trang và kiểm tra lỗi cú pháp.</p>');
+      throw new Error('Thiếu dữ liệu xe');
+    }
+    const toMin = v => { const [h, m] = v.split(':').map(Number); return h * 60 + m; };
+    const ROUTES = DATA.routes;
+    const MODES = DATA.modes;
+    Object.values(ROUTES).forEach(r => {
+      r.anchorMin = toMin(r.anchorTime);
+      r.startMin = toMin(r.startTime);
+      r.endMin = toMin(r.endTime);
+      r.hours = `${r.startTime} – ${r.endTime}`;
+      r.durationSub ||= `Toàn tuyến ${r.lengthKm} km (giãn cách ${r.headway}p)`;
+    });
+    document.querySelectorAll('footer, main h2 + span').forEach(el => {
+      el.innerHTML = el.innerHTML.replaceAll('27/12/2026', DATA.updatedAt);
+    });
+
+    const state = {
+      route: 'E07',
+      dismissMin: 17 * 60 + 10,
+      mode: 'run',
+      margin: 2
+    };
+
+    let chartInstance = null;
+
+    function fmtTime(totalMin) {
+      const m = ((Math.round(totalMin) % 1440) + 1440) % 1440;
+      const hh = String(Math.floor(m / 60)).padStart(2, '0');
+      const mm = String(m % 60).padStart(2, '0');
+      return `${hh}:${mm}`;
+    }
+
+    function parseTimeInput(str) {
+      if (!str || !str.includes(':')) return 17 * 60 + 10;
+      const [h, m] = str.split(':').map(Number);
+      if (Number.isNaN(h) || Number.isNaN(m)) return 17 * 60 + 10;
+      return h * 60 + m;
+    }
+
+    function getScheduleAround(route, targetMin) {
+      const step = route.headway;
+      const offset = ((targetMin - route.anchorMin) % step + step) % step;
+      const prevOrSame = targetMin - offset;
+      const nearest = (offset <= step / 2) ? prevOrSame : prevOrSame + step;
+      const trips = [];
+      for (let i = -3; i <= 3; i++) {
+        const t = nearest + i * step;
+        if (t >= route.startMin && t <= route.endMin) {
+          trips.push({ time: t, idx: i });
+        } else {
+          trips.push({ time: t, idx: i, outOfService: true });
+        }
+      }
+      return { trips, nearest };
+    }
+
+    function getNextCatchable(route, arrivalMin) {
+      const step = route.headway;
+      let k = Math.ceil((arrivalMin - route.anchorMin) / step);
+      let t = route.anchorMin + k * step;
+      while (t < route.startMin) t += step;
+      if (t > route.endMin) return null;
+      return t;
+    }
+
+    function render() {
+      const route = ROUTES[state.route];
+      const modeObj = MODES[state.mode];
+      const arriveBase = state.dismissMin + modeObj.minutes;
+      const arriveEarly = arriveBase - state.margin;
+      const arriveLate = arriveBase + state.margin;
+
+      // Buttons state
+      document.querySelectorAll('.route-btn').forEach(btn => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.route === state.route));
+      });
+      document.querySelectorAll('.mode-btn').forEach(btn => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.mode === state.mode));
+      });
+
+      document.getElementById('arrivalSummary').textContent =
+        `Đến bến dự kiến: ${fmtTime(arriveBase)} (sai lệch ±${state.margin} phút: ${fmtTime(arriveEarly)} – ${fmtTime(arriveLate)})`;
+
+      // Next catchable on selected route
+      const nextTrip = getNextCatchable(route, arriveBase);
+      const nextAfter = nextTrip !== null ? nextTrip + route.headway : null;
+      const waitMin = nextTrip !== null ? nextTrip - arriveBase : null;
+
+      // Earliest alternative among Smart City hub routes
+      const altCandidates = ['E05', 'E07', 'E09']
+        .filter(c => c !== state.route)
+        .map(c => ({ code: c, time: getNextCatchable(ROUTES[c], arriveBase) }))
+        .filter(x => x.time !== null)
+        .sort((a, b) => a.time - b.time);
+      const bestAlt = altCandidates[0];
+
+      // Status pill
+      const statusEl = document.getElementById('kpiStatus');
+      if (!route.atHub) {
+        statusEl.textContent = 'Tham chiếu Hòa Lạc';
+        statusEl.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200';
+      } else if (nextTrip === null) {
+        statusEl.textContent = 'Hết chuyến';
+        statusEl.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200';
+      } else if (arriveLate > nextTrip) {
+        statusEl.textContent = 'Sát giờ';
+        statusEl.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200';
+      } else {
+        statusEl.textContent = 'Kịp';
+        statusEl.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200';
+      }
+
+      document.getElementById('kpiNextTime').textContent = nextTrip !== null ? fmtTime(nextTrip) : '--:--';
+      document.getElementById('kpiNextSub').textContent = route.atHub
+        ? `Xuất bến Smart City (tuyến ${route.code})`
+        : `Xuất bến Hòa Lạc (không vào bến Smart City)`;
+
+      if (waitMin !== null && route.atHub) {
+        document.getElementById('kpiWait').textContent = `${waitMin} phút`;
+        document.getElementById('kpiWaitSub').textContent =
+          arriveLate > nextTrip
+            ? `Nếu tới bến lúc ${fmtTime(arriveLate)} sẽ lỡ chuyến`
+            : `Tới bến lúc ${fmtTime(arriveBase)}`;
+      } else if (!route.atHub) {
+        document.getElementById('kpiWait').textContent = 'Chưa cố định';
+        document.getElementById('kpiWaitSub').textContent = 'Cần bắt dọc ĐL Thăng Long (Ngã 3 Quang Tiến)';
+      } else {
+        document.getElementById('kpiWait').textContent = '--';
+        document.getElementById('kpiWaitSub').textContent = `Giờ hoạt động: ${route.hours}`;
+      }
+
+      document.getElementById('kpiAfter').textContent =
+        nextAfter !== null && nextAfter <= route.endMin
+          ? `${route.code} · ${fmtTime(nextAfter)}`
+          : 'Hết chuyến';
+      document.getElementById('kpiAfterAlt').textContent = bestAlt
+        ? `Tuyến khác sớm nhất: ${bestAlt.code} · ${fmtTime(bestAlt.time)} (chờ ${bestAlt.time - arriveBase}p)`
+        : 'Không còn tuyến thay thế trong giờ chạy';
+
+      document.getElementById('kpiDuration').textContent = route.durationText;
+      document.getElementById('kpiDurationSub').textContent = route.durationSub;
+
+      // 3 before & 3 after strip anchored at dismissal time
+      document.getElementById('windowRouteLabel').textContent = route.code;
+      document.getElementById('windowAnchorNote').textContent =
+        route.atHub ? `Mốc tan học: ${fmtTime(state.dismissMin)} | Đến bến: ${fmtTime(arriveBase)}` : `Giờ xuất bến tại Hòa Lạc quanh ${fmtTime(state.dismissMin)}`;
+
+      const { trips } = getScheduleAround(route, state.dismissMin);
+      const winEl = document.getElementById('tripWindow');
+      winEl.innerHTML = trips.map(item => {
+        if (item.outOfService) {
+          return `
+            <div class="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-3 text-center opacity-60">
+              <div class="text-[10px] font-medium text-slate-400">${item.idx === 0 ? 'Gần mốc' : (item.idx < 0 ? `${item.idx} chuyến` : `+${item.idx} chuyến`)}</div>
+              <div class="mt-1 text-lg font-bold tabular-nums text-slate-400">${fmtTime(item.time)}</div>
+              <div class="mt-1 text-[10px] text-slate-400">Ngoài giờ</div>
+            </div>`;
+        }
+        const isRecommended = route.atHub && item.time === nextTrip;
+        const isMissed = route.atHub && item.time < arriveBase;
+        const isTight = route.atHub && item.time >= arriveBase && item.time < arriveLate;
+        const relLabel = item.idx === 0 ? 'Gần giờ tan' : (item.idx < 0 ? `Trước ${Math.abs(item.idx)}` : `Sau ${item.idx}`);
+
+        let boxClass = 'border-slate-200 bg-white text-slate-900';
+        let badge = `<span class="text-[10px] font-medium text-slate-500">Chờ ${item.time - arriveBase}p</span>`;
+        if (!route.atHub) {
+          boxClass = item.idx === 0 ? 'border-amber-400 bg-amber-50 text-amber-950' : 'border-slate-200 bg-white text-slate-800';
+          badge = `<span class="text-[10px] font-medium text-amber-700">Rời Hòa Lạc</span>`;
+        } else if (isRecommended && isTight) {
+          boxClass = 'border-amber-500 bg-amber-50 text-amber-950 ring-1 ring-amber-400';
+          badge = `<span class="text-[10px] font-semibold text-amber-800">Đề xuất · Sát</span>`;
+        } else if (isRecommended) {
+          boxClass = 'border-teal-700 bg-teal-50 text-teal-950 ring-1 ring-teal-600';
+          badge = `<span class="text-[10px] font-semibold text-teal-800">Đề xuất · Chờ ${item.time - arriveBase}p</span>`;
+        } else if (isMissed) {
+          boxClass = 'border-slate-200 bg-slate-50 text-slate-400';
+          badge = `<span class="text-[10px] text-slate-400">Lỡ (${arriveBase - item.time}p trước)</span>`;
+        }
+
+        return `
+          <div class="rounded-xl border p-3 text-center transition ${boxClass}">
+            <div class="text-[10px] font-semibold uppercase tracking-wide opacity-75">${relLabel}</div>
+            <div class="mt-1 text-xl font-bold tabular-nums">${fmtTime(item.time)}</div>
+            <div class="mt-1">${badge}</div>
+          </div>`;
+      }).join('');
+      const pick = winEl.querySelector('.ring-1') || winEl.children[3];
+      winEl.scrollLeft = pick.offsetLeft - winEl.offsetLeft - (winEl.clientWidth - pick.clientWidth) / 2;
+
+      document.getElementById('e07tcNotice').classList.toggle('hidden', route.atHub);
+
+      // Collapsible details content
+      document.getElementById('detailTitle').textContent = `${route.code}: ${route.name}`;
+      document.getElementById('detailContent').innerHTML = `
+        <div class="flex flex-wrap gap-x-6 gap-y-1 text-xs text-slate-600 pt-1">
+          <span><strong>Chiều:</strong> ${route.direction}</span>
+          <span><strong>Hoạt động:</strong> ${route.hours}</span>
+          <span><strong>Tần suất:</strong> ${route.headway} phút/chuyến (${route.tripsPerDay} chuyến/ngày)</span>
+          <a href="${route.url}" target="_blank" rel="noopener noreferrer" class="underline text-slate-900 font-medium">Xem gốc trên maps.vinbus.vn</a>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+            <div class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">Đầu tuyến / Smart City</div>
+            <ol class="space-y-1 text-xs text-slate-700 list-decimal list-inside">
+              ${route.stopsSmartCity.map(s => `<li>${s}</li>`).join('')}
+            </ol>
+          </div>
+          <div class="bg-teal-50/60 border border-teal-200 rounded-xl p-3.5">
+            <div class="text-xs font-semibold uppercase tracking-wider text-teal-800 mb-2">Khu vực quận Ba Đình</div>
+            <ol class="space-y-1 text-xs text-slate-900 font-medium list-decimal list-inside">
+              ${route.stopsBaDinh.map(s => `<li>${s}</li>`).join('')}
+            </ol>
+          </div>
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+            <div class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">Cuối tuyến</div>
+            <ol class="space-y-1 text-xs text-slate-700 list-decimal list-inside">
+              ${route.stopsEnd.map(s => `<li>${s}</li>`).join('')}
+            </ol>
+          </div>
+        </div>
+      `;
+
+      // Feasibility summary cards (running/walking/moto)
+      const feasEl = document.getElementById('feasibilityBox');
+      const hubCatchChecks = ['E09', 'E07', 'E05'].map(code => {
+        const r = ROUTES[code];
+        const firstAfterDismiss = getNextCatchable(r, state.dismissMin);
+        const catchBase = getNextCatchable(r, arriveBase);
+        const catchEarly = getNextCatchable(r, arriveEarly);
+        const catchLate = getNextCatchable(r, arriveLate);
+        const canBeatFirst = firstAfterDismiss !== null && catchBase === firstAfterDismiss;
+        const marginText = catchBase === null
+          ? 'Hết chuyến'
+          : (catchEarly === catchLate
+              ? `Ổn định chuyến ${fmtTime(catchBase)} (dư ${catchBase - arriveLate}p nếu ra trễ)`
+              : `Nếu ra sớm ${fmtTime(arriveEarly)}: kịp ${fmtTime(catchEarly)} | Nếu ra trễ ${fmtTime(arriveLate)}: xuống ${fmtTime(catchLate)}`);
+        return `
+          <div class="rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-slate-900">${code}</span>
+              <span class="text-[11px] font-semibold ${canBeatFirst ? 'text-teal-700' : 'text-slate-600'}">
+                ${canBeatFirst ? `Kịp chuyến ${fmtTime(firstAfterDismiss)}` : `Bắt chuyến ${fmtTime(catchBase)}`}
+              </span>
+            </div>
+            <div class="mt-1 text-slate-600 leading-snug">${marginText}</div>
+          </div>`;
+      }).join('');
+      feasEl.innerHTML = hubCatchChecks;
+
+      // Backup plans
+      const plans = [
+        {
+          code: 'E09',
+          title: 'E09',
+          t: getNextCatchable(ROUTES.E09, arriveBase),
+          detail: 'Đi qua Tượng đài Bắc Sơn, Phan Đình Phùng, Long Biên. Phù hợp nhất nếu chạy bộ 4 phút ra bến.'
+        },
+        {
+          code: 'E07',
+          title: `E07 (giãn cách ${ROUTES.E07.headway}p)`,
+          t: getNextCatchable(ROUTES.E07, arriveBase),
+          detail: 'Đi thẳng Hồ Ngọc Khánh, Vạn Bảo, Kim Mã, Nguyễn Thái Học, Hoàng Diệu. Tần suất dày nhất.'
+        },
+        {
+          code: 'E05',
+          title: 'E05 (Trục phía Bắc Ba Đình)',
+          t: getNextCatchable(ROUTES.E05, arriveBase),
+          detail: 'Đi qua Công viên Thủ Lệ, Đào Tấn, Liễu Giai, Văn Cao, Hoàng Hoa Thám, Bách Thảo.'
+        },
+        {
+          code: 'E07TC',
+          title: 'E07TC (Bắt dọc ĐL Thăng Long)',
+          t: getNextCatchable(ROUTES.E07TC, state.dismissMin),
+          detail: 'Không rẽ vào KĐT Smart City. Đứng tại Ngã 3 Quang Tiến nếu muốn bắt thêm lượt tăng cường từ Hòa Lạc về Kim Mã.'
+        }
+      ];
+
+      plans.sort((a, b) => (a.code === 'E07TC') - (b.code === 'E07TC') || (a.t ?? 1e9) - (b.t ?? 1e9));
+      document.getElementById('backupPlans').innerHTML = plans.map(p => {
+        const isCurrent = p.code === state.route;
+        const timeText = p.t !== null ? (p.code === 'E07TC' ? `Rời Hòa Lạc ${fmtTime(p.t)}` : fmtTime(p.t)) : '--:--';
+        return `
+          <button type="button" data-select-plan="${p.code}"
+            class="w-full text-left rounded-xl border p-3.5 transition ${isCurrent ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white hover:border-slate-400 text-slate-900'}">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold">${p.title}</span>
+              <span class="text-xs font-bold tabular-nums ${isCurrent ? 'text-teal-300' : 'text-teal-700'}">${timeText}</span>
+            </div>
+            <p class="mt-1 text-[11px] leading-relaxed ${isCurrent ? 'text-slate-300' : 'text-slate-500'}">${p.detail}</p>
+          </button>`;
+      }).join('');
+
+      document.querySelectorAll('[data-select-plan]').forEach(el => {
+        el.addEventListener('click', () => {
+          state.route = el.dataset.selectPlan;
+          render();
+        });
+      });
+
+      renderChart(arriveBase, arriveEarly, arriveLate);
+    }
+
+    function renderChart(arriveBase, arriveEarly, arriveLate) {
+      if (!window.Chart) return;
+      const ctx = document.getElementById('scheduleChart').getContext('2d');
+      const minX = state.dismissMin - 45;
+      const maxX = state.dismissMin + 45;
+      const order = ['E05', 'E07', 'E09', 'E07TC'];
+      const datasets = order.map((code, rowIdx) => {
+        const r = ROUTES[code];
+        const pts = [];
+        for (let t = r.anchorMin - 120; t <= r.anchorMin + 180; t += r.headway) {
+          if (t >= minX && t <= maxX && t >= r.startMin && t <= r.endMin) {
+            pts.push({ x: t, y: 3 - rowIdx });
+          }
+        }
+        return {
+          label: code === 'E07TC' ? 'E07TC (tại Hòa Lạc)' : code,
+          data: pts,
+          backgroundColor: code === state.route ? '#0f172a' : r.color,
+          borderColor: code === state.route ? '#0f172a' : r.color,
+          pointRadius: code === state.route ? 8 : 5.5,
+          pointHoverRadius: 9,
+          pointStyle: code === 'E07TC' ? 'triangle' : 'circle'
+        };
+      });
+
+      const verticalLinesPlugin = {
+        id: 'verticalLines',
+        afterDraw(chart) {
+          const { ctx: c, chartArea: { top, bottom }, scales: { x } } = chart;
+          // Shaded arrival window ±2 min
+          const x1 = x.getPixelForValue(arriveEarly);
+          const x2 = x.getPixelForValue(arriveLate);
+          c.save();
+          c.fillStyle = 'rgba(15, 118, 110, 0.10)';
+          c.fillRect(x1, top, Math.max(2, x2 - x1), bottom - top);
+
+          // Dismissal line
+          const xd = x.getPixelForValue(state.dismissMin);
+          c.strokeStyle = '#64748b';
+          c.lineWidth = 1.5;
+          c.setLineDash([4, 4]);
+          c.beginPath();
+          c.moveTo(xd, top);
+          c.lineTo(xd, bottom);
+          c.stroke();
+          c.fillStyle = '#475569';
+          c.font = '600 11px "Be Vietnam Pro", sans-serif';
+          c.fillText(`Tan học ${fmtTime(state.dismissMin)}`, xd + 4, top + 12);
+
+          // Arrival center line
+          const xa = x.getPixelForValue(arriveBase);
+          c.strokeStyle = '#0f766e';
+          c.lineWidth = 2;
+          c.setLineDash([]);
+          c.beginPath();
+          c.moveTo(xa, top);
+          c.lineTo(xa, bottom);
+          c.stroke();
+          c.fillStyle = '#0f766e';
+          c.fillText(`Đến bến ${fmtTime(arriveBase)}`, xa + 4, top + 25);
+          c.restore();
+        }
+      };
+
+      if (chartInstance) {
+        chartInstance.destroy();
+      }
+
+      chartInstance = new Chart(ctx, {
+        type: 'scatter',
+        data: { datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 200 },
+          scales: {
+            x: {
+              type: 'linear',
+              min: minX,
+              max: maxX,
+              grid: { color: '#f1f5f9' },
+              ticks: {
+                stepSize: 15,
+                maxRotation: 0,
+                autoSkipPadding: 12,
+                callback: v => fmtTime(v),
+                font: { size: 11 }
+              }
+            },
+            y: {
+              min: -0.6,
+              max: 3.6,
+              grid: { color: '#e2e8f0' },
+              ticks: {
+                stepSize: 1,
+                callback: v => ['E07TC', 'E09', 'E07', 'E05'][v] || '',
+                font: { size: 12, weight: '600' },
+                color: '#0f172a'
+              }
+            }
+          },
+          plugins: {
+            legend: {
+              display: false,
+              position: 'bottom',
+              labels: { boxWidth: 10, font: { size: 11 } }
+            },
+            tooltip: {
+              callbacks: {
+                label: ctxItem => `${ctxItem.dataset.label}: ${fmtTime(ctxItem.parsed.x)}`
+              }
+            }
+          }
+        },
+        plugins: [verticalLinesPlugin]
+      });
+    }
+
+    function initMap() {
+      if (!window.L) return;
+      const thptDaiMo = [21.0023027, 105.7565708];
+      const smartCityBus = [21.0048124, 105.7544622];
+      const vinbusDepot = [21.0072402, 105.7502717];
+
+      const map = L.map('map', { scrollWheelZoom: false }).setView([21.0045, 105.7542], 15);
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 19,
+        attribution: 'Tiles &copy; Esri'
+      }).addTo(map);
+
+      // Direct connector between THPT Đại Mỗ and Điểm Đỗ Xe Buýt Smart City
+      L.polyline([thptDaiMo, smartCityBus], {
+        color: '#0f766e',
+        weight: 4,
+        dashArray: '6, 6'
+      }).addTo(map);
+
+      const makeDot = (color, label) => L.divIcon({
+        className: 'custom-dot',
+        html: `<div style="display:flex;align-items:center;gap:5px;white-space:nowrap;">
+          <span style="width:12px;height:12px;border-radius:9999px;background:${color};border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,0.35);display:inline-block;"></span>
+          <span style="background:rgba(255,255,255,0.92);color:#0f172a;font-size:11px;font-weight:600;padding:1px 6px;border-radius:4px;border:1px solid #cbd5e1;box-shadow:0 1px 2px rgba(0,0,0,0.08);">${label}</span>
+        </div>`,
+        iconSize: [140, 20],
+        iconAnchor: [6, 10]
+      });
+
+      L.marker(thptDaiMo, { icon: makeDot('#0f172a', 'THPT Đại Mỗ') }).addTo(map)
+        .bindPopup('<strong>Trường THPT Đại Mỗ</strong><br/>Điểm xuất phát lúc 17:10');
+
+      L.marker(smartCityBus, { icon: makeDot('#0f766e', 'Điểm đỗ Smart City') }).addTo(map)
+        .bindPopup('<strong>Điểm Đỗ Xe Buýt Smart City - Tây Mỗ</strong><br/>Cách 600 m (8 phút đi bộ / ~4 phút chạy bộ)<br/>Xuất bến: E05, E07, E09');
+
+      L.marker(vinbusDepot, { icon: makeDot('#64748b', 'Depot (1,2 km)') }).addTo(map)
+        .bindPopup('<strong>Vinbus Depot Smart City</strong><br/>Bãi sạc/kỹ thuật (cách 1,2 km, 17 phút đi bộ).');
+
+      map.fitBounds([thptDaiMo, smartCityBus, vinbusDepot], { padding: [36, 48] });
+    }
+
+    // Bind events
+    document.querySelectorAll('.route-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.route = btn.dataset.route;
+        render();
+      });
+    });
+
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.mode = btn.dataset.mode;
+        render();
+      });
+    });
+
+    document.getElementById('dismissTime').addEventListener('input', e => {
+      state.dismissMin = parseTimeInput(e.target.value);
+      render();
+    });
+
+    render();
+    window.addEventListener('load', initMap);
+  </script>
+
+  <!-- Nút Cập nhật và lưu ngoại tuyến (tách riêng để vẫn chạy khi phần trên lỗi) -->
+  <script>
+    (() => {
+      const APP_CACHE = 'vinbus-v2'; // phải trùng với sw.js
+      const APP_FILES = ['./', 'index.html', 'bus-data.js'];
+      const btn = document.getElementById('updateBtn');
+      const label = document.getElementById('updateLabel');
+      const statusBox = document.getElementById('updateStatus');
+      const say = text => { statusBox.textContent = text; };
+
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('sw.js').catch(() => say('Chưa bật được chế độ dùng khi mất mạng.'));
+      }
+      window.addEventListener('offline', () => say('Đang mất mạng. Trang dùng bản đã lưu.'));
+      window.addEventListener('online', () => say('Đã có mạng. Bấm Cập nhật để lấy bản mới.'));
+
+      // Tải thẳng từ máy chủ, không dùng bản lưu
+      async function fromNetwork(url, method = 'GET') {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 15000);
+        try {
+          const res = await fetch(url, { method, cache: 'no-store', signal: ctrl.signal });
+          if (!res.ok) throw new Error(res.status);
+          const body = method === 'HEAD' ? null : await res.blob();
+          return new Response(body, { status: res.status, headers: res.headers });
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      btn.addEventListener('click', async () => {
+        if (!navigator.onLine) return say('Không có mạng nên chưa cập nhật được. Bản đang lưu vẫn được giữ.');
+        btn.disabled = true;
+        label.textContent = 'Đang cập nhật…';
+        say('');
+        try {
+          // Có Wi-Fi chưa chắc có Internet: hỏi máy chủ trước (HEAD không bao giờ lấy từ bản lưu)
+          await fromNetwork('index.html', 'HEAD');
+          if ('caches' in window) {
+            // Tải đủ bản mới rồi mới xóa bản cũ, để rớt mạng giữa chừng không bị mất dữ liệu
+            const fresh = await Promise.all(APP_FILES.map(async f => [f, await fromNetwork(f)]));
+            const old = (await caches.keys()).filter(k => k.startsWith('vinbus-') && !k.startsWith('vinbus-lib-'));
+            await Promise.all(old.map(k => caches.delete(k)));
+            const cache = await caches.open(APP_CACHE);
+            await Promise.all(fresh.map(([f, res]) => cache.put(f, res)));
+          }
+          location.reload();
+        } catch (e) {
+          say('Không lấy được bản mới. Kiểm tra mạng rồi bấm lại.');
+          btn.disabled = false;
+          label.textContent = 'Cập nhật';
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
